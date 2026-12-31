@@ -44,20 +44,43 @@ function initialLocale(): Locale {
   return window.navigator.language.toLowerCase().startsWith("en") ? "en" : "zh";
 }
 
+function eduGameLocation(href: string, locale: Locale) {
+  const url = new URL(href);
+  if (url.origin !== "https://edu.alading.org" || !/^\/(?:en\/)?games\/number-path\/?$/.test(url.pathname)) {
+    return null;
+  }
+
+  url.pathname = locale === "en" ? "/en/games/number-path/" : "/games/number-path/";
+  const canonical = url.origin + url.pathname + (locale === "en" ? "?lang=en" : "");
+  // Retain other query fields verbatim, including repeated keys and their encoding.
+  const fields = url.search
+    ? url.search.slice(1).split("&").filter(field => !new URLSearchParams(field).has("lang"))
+    : [];
+  if (locale === "en") fields.push("lang=en");
+  url.search = fields.join("&");
+  return { url, canonical };
+}
+
 export function App() {
   const [locale, setLocale] = useState<Locale>(initialLocale);
   const copy = appCopy[locale];
   const alternateLocale: Locale = locale === "zh" ? "en" : "zh";
-  const liveHref = locale === "zh"
+  const alternate = eduGameLocation(window.location.href, alternateLocale);
+  const liveHref = eduGameLocation(window.location.href, locale)?.canonical ?? (locale === "zh"
     ? "https://edu.alading.org/games/number-path"
-    : "https://edu.alading.org/en/games/number-path";
+    : "https://edu.alading.org/en/games/number-path");
 
   useEffect(() => {
     document.documentElement.lang = locale === "zh" ? "zh-Hans" : "en";
     document.title = copy.title;
-    const url = new URL(window.location.href);
-    url.searchParams.set("lang", locale);
-    window.history.replaceState(null, "", url);
+    const edu = eduGameLocation(window.location.href, locale);
+    const url = edu?.url ?? new URL(window.location.href);
+    if (edu) {
+      document.querySelector('link[rel="canonical"]')?.setAttribute("href", edu.canonical);
+    } else {
+      url.searchParams.set("lang", locale);
+    }
+    if (url.href !== window.location.href) window.history.replaceState(window.history.state, "", url);
   }, [copy.title, locale]);
 
   return (
@@ -69,7 +92,7 @@ export function App() {
         </a>
         <nav aria-label={copy.navLabel}>
           <a
-            href={`?lang=${alternateLocale}`}
+            href={alternate?.url.href ?? `?lang=${alternateLocale}`}
             aria-label={copy.switchLabel}
             onClick={(event) => {
               event.preventDefault();
